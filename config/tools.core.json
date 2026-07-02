@@ -1,0 +1,16 @@
+﻿{
+  "tools": [
+    {"name": "Git", "winget_id": "Git.Git", "command": "git"},
+    {"name": "Git LFS", "winget_id": "GitHub.GitLFS", "command": "git-lfs"},
+    {"name": "Visual Studio Code", "winget_id": "Microsoft.VisualStudioCode", "command": "code"},
+    {"name": "Python", "winget_id": "Python.Python.3.13", "command": "py"},
+    {"name": "Node.js LTS", "winget_id": "OpenJS.NodeJS.LTS", "command": "node"},
+    {"name": "GitHub CLI", "winget_id": "GitHub.cli", "command": "gh"},
+    {"name": "Windows Terminal", "winget_id": "Microsoft.WindowsTerminal", "command": "wt"},
+    {"name": "PowerShell 7", "winget_id": "Microsoft.PowerShell", "command": "pwsh"},
+    {"name": "7-Zip", "winget_id": "7zip.7zip", "command": "7z"},
+    {"name": "Notepad++", "winget_id": "Notepad++.Notepad++", "command": "notepad++"},
+    {"name": "Microsoft Edge WebView2 Runtime", "winget_id": "Microsoft.EdgeWebView2Runtime", "command": null},
+    {"name": "OpenAI Codex CLI", "npm_package": "@openai/codex", "command": "codex"}
+  ]
+}

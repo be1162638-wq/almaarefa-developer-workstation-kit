@@ -1,0 +1,19 @@
+﻿{
+  "includes": "tools.core.json",
+  "additional_tools": [
+    {"name": "Microsoft PowerToys", "winget_id": "Microsoft.PowerToys", "command": null},
+    {"name": "Everything Search", "winget_id": "voidtools.Everything", "command": "Everything"},
+    {"name": "WinSCP", "winget_id": "WinSCP.WinSCP", "command": "winscp"},
+    {"name": "PuTTY", "winget_id": "PuTTY.PuTTY", "command": "putty"},
+    {"name": "DBeaver Community", "winget_id": "DBeaver.DBeaver.Community", "command": "dbeaver"},
+    {"name": "DB Browser for SQLite", "winget_id": "DBBrowserForSQLite.DBBrowserForSQLite", "command": "sqlitebrowser"},
+    {"name": "Bruno", "winget_id": "Bruno.Bruno", "command": "bruno"},
+    {"name": "Postman", "winget_id": "Postman.Postman", "command": "postman"},
+    {"name": "Docker Desktop", "winget_id": "Docker.DockerDesktop", "command": "docker", "heavy": true},
+    {"name": "Ubuntu for WSL", "winget_id": "Canonical.Ubuntu.2404", "command": null, "heavy": true},
+    {"name": "Visual Studio Build Tools", "winget_id": "Microsoft.VisualStudio.2022.BuildTools", "command": null, "heavy": true}
+  ],
+  "guidance_checks": [
+    {"name": "WSL 2", "command": "wsl", "heavy": true}
+  ]
+}

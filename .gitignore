@@ -1,0 +1,8 @@
+﻿reports/*
+!reports/.gitkeep
+dist/*
+!dist/.gitkeep
+*.log
+*.tmp
+*.bak
+config/*.local.json
