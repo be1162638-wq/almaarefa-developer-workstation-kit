@@ -1,44 +1,85 @@
-﻿param(
-    [switch]$Install,
-    [switch]$DryRun
-)
-
+Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$KitRoot = Split-Path -Parent $PSScriptRoot
-$ConfigPath = Join-Path $KitRoot "config\tools.core.json"
-$Config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
 
-if (-not $Install -or $DryRun) {
-    Write-Host "DryRun: core developer tools that would be installed:"
-    $Config.tools | ForEach-Object { Write-Host "- $($_.name)" }
-    Write-Host "No install command executed."
-    exit 0
+Write-Host "Almaarefa Developer Workstation Kit v1.1.0 - Core Developer Tools"
+Write-Host "Scope: workstation developer tools only."
+Write-Host "This script does not install Almaarefa ERP, PostgreSQL Server, databases, or VPS components."
+Write-Host "No global PowerShell execution policy changes are made."
+Write-Host ""
+
+function Get-ToolPath {
+    param([Parameter(Mandatory = $true)][string]$Command)
+    $found = Get-Command $Command -ErrorAction SilentlyContinue
+    if ($null -eq $found) { return $null }
+    return $found.Source
 }
 
-Write-Host "This installs developer tools only. It does not install or run any ERP system."
-$Confirm = Read-Host "Continue with core developer tools installation? Type YES"
-if ($Confirm -ne "YES") {
-    Write-Host "Cancelled."
-    exit 1
-}
+function Add-Result {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][bool]$Passed,
+        [Parameter(Mandatory = $true)][string]$Notes
+    )
 
-if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    throw "winget was not found. Install App Installer from Microsoft Store first."
-}
-
-foreach ($Tool in $Config.tools) {
-    if ($Tool.winget_id) {
-        Write-Host "Installing: $($Tool.name)"
-        winget install --id $Tool.winget_id --exact --accept-package-agreements --accept-source-agreements
+    [pscustomobject]@{
+        Name = $Name
+        Status = if ($Passed) { "PASS" } else { "FAIL" }
+        Notes = $Notes
     }
 }
 
-if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
-    Write-Host "Installing OpenAI Codex CLI through npm.cmd"
-    npm.cmd install -g "@openai/codex"
-} else {
-    Write-Warning "npm.cmd not found. Install Node.js LTS first, then install @openai/codex."
+$results = New-Object System.Collections.Generic.List[object]
+$wingetPath = Get-ToolPath -Command "winget.exe"
+
+if ($null -eq $wingetPath) {
+    Write-Host "winget.exe was not found. Core winget packages will be skipped."
+    $results.Add((Add-Result -Name "winget available" -Passed $false -Notes "winget.exe not found on PATH."))
+}
+else {
+    $results.Add((Add-Result -Name "winget available" -Passed $true -Notes $wingetPath))
+    $packages = @(
+        @{ Id = "Git.Git"; Name = "Git" },
+        @{ Id = "GitHub.cli"; Name = "GitHub CLI" },
+        @{ Id = "Microsoft.VisualStudioCode"; Name = "Visual Studio Code" },
+        @{ Id = "OpenJS.NodeJS.LTS"; Name = "Node.js LTS" },
+        @{ Id = "Python.Python.3.12"; Name = "Python 3.12" }
+    )
+
+    foreach ($package in $packages) {
+        Write-Host ""
+        Write-Host "Installing or verifying $($package.Name) via winget..."
+        try {
+            & $wingetPath install --id $package.Id --exact --accept-package-agreements --accept-source-agreements
+            $results.Add((Add-Result -Name $package.Name -Passed ($LASTEXITCODE -eq 0) -Notes "winget exit code $LASTEXITCODE"))
+        }
+        catch {
+            $results.Add((Add-Result -Name $package.Name -Passed $false -Notes $_.Exception.Message))
+        }
+    }
 }
 
-Write-Host "Core developer tools installation step completed."
-Write-Host "No ERP command was run. No database command was run. No VPS command was run."
+$npmPath = Get-ToolPath -Command "npm.cmd"
+if ($null -eq $npmPath) {
+    $results.Add((Add-Result -Name "OpenAI Codex" -Passed $false -Notes "npm.cmd not found. Install Node.js first, then rerun."))
+}
+else {
+    Write-Host ""
+    Write-Host "Installing or updating @openai/codex via npm.cmd..."
+    try {
+        & $npmPath install -g "@openai/codex"
+        $results.Add((Add-Result -Name "OpenAI Codex" -Passed ($LASTEXITCODE -eq 0) -Notes "npm.cmd exit code $LASTEXITCODE"))
+    }
+    catch {
+        $results.Add((Add-Result -Name "OpenAI Codex" -Passed $false -Notes $_.Exception.Message))
+    }
+}
+
+Write-Host ""
+Write-Host "PASS/FAIL summary"
+$results | Format-Table Name, Status, Notes -AutoSize
+
+if (($results | Where-Object { $_.Status -eq "FAIL" }).Count -gt 0) {
+    exit 1
+}
+
+exit 0

@@ -1,69 +1,90 @@
-﻿$ErrorActionPreference = "Stop"
-$KitRoot = Split-Path -Parent $PSScriptRoot
-$DistDir = Join-Path $KitRoot "dist"
-New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
+﻿Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
 
-$Version = "v1.0.0"
-$PackageName = "almaarefa-developer-workstation-kit_$Version"
+$Root = Split-Path -Parent $PSScriptRoot
+$VersionPath = Join-Path $Root "VERSION"
+if (-not (Test-Path $VersionPath)) {
+    throw "VERSION file not found at $VersionPath"
+}
+
+$Version = (Get-Content -Path $VersionPath -Raw).Trim()
+if ($Version -ne "1.1.0") {
+    throw "Expected VERSION to be 1.1.0, found '$Version'"
+}
+
+$DistDir = Join-Path $Root "dist"
+$PackageName = "almaarefa-developer-workstation-kit_v$Version"
 $ZipPath = Join-Path $DistDir "$PackageName.zip"
-$ChecksumPath = Join-Path $DistDir "$PackageName.sha256.txt"
-$ManifestPath = Join-Path $DistDir "MANIFEST.json"
+$ShaPath = Join-Path $DistDir "$PackageName.sha256.txt"
+$ManifestPath = Join-Path $DistDir "MANIFEST_v$Version.json"
+$StageDir = Join-Path $DistDir "_stage_$PackageName"
 
-if (Test-Path -LiteralPath $ZipPath) {
-    Remove-Item -LiteralPath $ZipPath -Force
-}
-if (Test-Path -LiteralPath $ChecksumPath) {
-    Remove-Item -LiteralPath $ChecksumPath -Force
-}
+New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
+if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force }
+New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
-$Files = Get-ChildItem -LiteralPath $KitRoot -Recurse -File |
-    Where-Object {
-        $_.FullName -notlike (Join-Path $DistDir "*") -and
-        $_.FullName -notlike (Join-Path (Join-Path $KitRoot "reports") "*")
-    } |
-    Sort-Object FullName
-
-$Manifest = [ordered]@{
-    package = "almaarefa-developer-workstation-kit"
-    version = $Version
-    generated_at = (Get-Date).ToString("o")
-    files = @($Files | ForEach-Object {
-        [ordered]@{
-            path = $_.FullName.Substring($KitRoot.Length + 1)
-            length = $_.Length
-            sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash
-        }
-    })
-    safety = [ordered]@{
-        tools_only = $true
-        erp_touched = $false
-        database_touched = $false
-        vps_touched = $false
-        uploaded = $false
+$RootResolved = (Resolve-Path $Root).Path
+function Get-RelativePathSafe($Base,$Full){
+    $baseFull=(Resolve-Path $Base).Path.TrimEnd('\','/')
+    $fullPath=(Resolve-Path $Full).Path
+    if($fullPath.StartsWith($baseFull,[StringComparison]::OrdinalIgnoreCase)){
+        return $fullPath.Substring($baseFull.Length).TrimStart('\','/')
     }
+    return $fullPath
 }
-$Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ManifestPath -Encoding UTF8
-
-$TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("almaarefa_dev_kit_package_" + [Guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
-$TempRoot = Join-Path $TempDir "almaarefa-developer-workstation-kit"
-New-Item -ItemType Directory -Path $TempRoot -Force | Out-Null
-
-foreach ($File in $Files) {
-    $Relative = $File.FullName.Substring($KitRoot.Length + 1)
-    $Target = Join-Path $TempRoot $Relative
-    New-Item -ItemType Directory -Path (Split-Path -Parent $Target) -Force | Out-Null
-    Copy-Item -LiteralPath $File.FullName -Destination $Target -Force
+$StageResolved = (Resolve-Path $StageDir).Path
+if (-not $StageResolved.StartsWith((Resolve-Path $DistDir).Path, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Stage directory is outside dist."
 }
-Copy-Item -LiteralPath $ManifestPath -Destination (Join-Path $TempRoot "MANIFEST.json") -Force
 
-Compress-Archive -Path $TempRoot -DestinationPath $ZipPath -Force
-Remove-Item -LiteralPath $TempDir -Recurse -Force
+$excludeTop = @(".git", "dist", "reports", "node_modules")
+$files = Get-ChildItem -Path $Root -Recurse -File | Where-Object {
+    $relative = (Get-RelativePathSafe $RootResolved $_.FullName)
+    $top = ($relative -split '[\\/]')[0]
+    $excludeTop -notcontains $top
+}
 
-$Hash = Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath
-"$($Hash.Hash)  $(Split-Path -Leaf $ZipPath)" | Set-Content -LiteralPath $ChecksumPath -Encoding UTF8
+$manifestFiles = New-Object System.Collections.Generic.List[object]
 
+foreach ($file in $files) {
+    $relative = (Get-RelativePathSafe $RootResolved $file.FullName)
+    $target = Join-Path $StageDir $relative
+    $targetDir = Split-Path -Parent $target
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    Copy-Item -Path $file.FullName -Destination $target -Force
+
+    $hash = Get-FileHash -Algorithm SHA256 -Path $file.FullName
+    $manifestFiles.Add([pscustomobject]@{
+        path = $relative.Replace("\", "/")
+        bytes = $file.Length
+        sha256 = $hash.Hash.ToLowerInvariant()
+    })
+}
+
+if (Test-Path $ZipPath) { Remove-Item -Path $ZipPath -Force }
+if (Test-Path $ShaPath) { Remove-Item -Path $ShaPath -Force }
+if (Test-Path $ManifestPath) { Remove-Item -Path $ManifestPath -Force }
+
+Compress-Archive -Path (Join-Path $StageDir "*") -DestinationPath $ZipPath -Force
+$zipHash = (Get-FileHash -Algorithm SHA256 -Path $ZipPath).Hash.ToLowerInvariant()
+Set-Content -Path $ShaPath -Value "$zipHash  $(Split-Path -Leaf $ZipPath)" -Encoding ASCII
+
+$manifest = [pscustomobject]@{
+    name = "almaarefa-developer-workstation-kit"
+    version = $Version
+    createdAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    zip = (Split-Path -Leaf $ZipPath)
+    zipSha256 = $zipHash
+    files = @($manifestFiles | Sort-Object path)
+    upload = $false
+}
+
+$manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $ManifestPath -Encoding UTF8
+Remove-Item -Path $StageDir -Recurse -Force
+
+Write-Host "Created local release package only."
 Write-Host "ZIP: $ZipPath"
-Write-Host "SHA256: $ChecksumPath"
+Write-Host "SHA256: $ShaPath"
 Write-Host "Manifest: $ManifestPath"
 Write-Host "No upload was performed."
+
